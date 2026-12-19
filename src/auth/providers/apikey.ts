@@ -3,6 +3,27 @@ import { logger } from "../../core/Logger.js";
 import { AuthProvider, AuthResult, DEFAULT_AUTH_ERROR } from "../types.js";
 
 export const DEFAULT_API_KEY_HEADER_NAME = "X-API-Key"
+
+const SENSITIVE_HEADER_PATTERN = /authorization|cookie|api[-_]?key|token|secret|password|credential/i;
+
+/**
+ * Copy request headers with credential values redacted, safe for debug logs.
+ * The configured API-key header is always redacted, whatever its name.
+ */
+export function redactHeaders(
+  headers: IncomingMessage["headers"],
+  configuredHeaderName?: string,
+): Record<string, string | string[] | undefined> {
+  const configured = configuredHeaderName?.toLowerCase();
+  return Object.fromEntries(
+    Object.entries(headers).map(([name, value]) => [
+      name,
+      name.toLowerCase() === configured || SENSITIVE_HEADER_PATTERN.test(name)
+        ? "[redacted]"
+        : value,
+    ]),
+  );
+}
 /**
  * Configuration options for API key authentication
  */
@@ -56,7 +77,9 @@ export class APIKeyAuthProvider implements AuthProvider {
   async authenticate(req: IncomingMessage): Promise<boolean | AuthResult> {
     logger.debug(`API Key auth attempt from ${req.socket.remoteAddress}`);
     
-    logger.debug(`All request headers: ${JSON.stringify(req.headers, null, 2)}`);
+    logger.debug(
+      `All request headers: ${JSON.stringify(redactHeaders(req.headers, this.config.headerName), null, 2)}`,
+    );
     
     const headerVariations = [
       this.config.headerName,
