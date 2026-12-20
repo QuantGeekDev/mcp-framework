@@ -441,7 +441,7 @@ export class MCPServer {
           );
         }
 
-        const taskState = this._taskManager.createTask(taskParams.ttl);
+        const taskState = this._taskManager.createTask(taskParams.ttl, extra?.sessionId);
         logger.debug(`Created task ${taskState.taskId} for tool ${tool.name}`);
 
         // Execute the tool asynchronously in the background
@@ -678,9 +678,9 @@ export class MCPServer {
     if (this.capabilities.tasks && this._taskManager) {
       const taskManager = this._taskManager;
 
-      targetServer.setRequestHandler(GetTaskRequestSchema, async (request: any) => {
+      targetServer.setRequestHandler(GetTaskRequestSchema, async (request: any, extra: any) => {
         const { taskId } = request.params;
-        const task = taskManager.getTask(taskId);
+        const task = taskManager.getTask(taskId, extra?.sessionId);
         if (!task) {
           throw new Error(`Task not found: ${taskId}`);
         }
@@ -695,9 +695,9 @@ export class MCPServer {
         };
       });
 
-      targetServer.setRequestHandler(GetTaskPayloadRequestSchema, async (request: any) => {
+      targetServer.setRequestHandler(GetTaskPayloadRequestSchema, async (request: any, extra: any) => {
         const { taskId } = request.params;
-        const task = taskManager.getTask(taskId);
+        const task = taskManager.getTask(taskId, extra?.sessionId);
         if (!task) {
           throw new Error(`Task not found: ${taskId}`);
         }
@@ -710,9 +710,9 @@ export class MCPServer {
         return task.result ?? {};
       });
 
-      targetServer.setRequestHandler(ListTasksRequestSchema, async (request: any) => {
+      targetServer.setRequestHandler(ListTasksRequestSchema, async (request: any, extra: any) => {
         const cursor = request.params?.cursor;
-        const { tasks, nextCursor } = taskManager.listTasks(cursor);
+        const { tasks, nextCursor } = taskManager.listTasks(cursor, undefined, extra?.sessionId);
         return {
           tasks: tasks.map((t) => ({
             taskId: t.taskId,
@@ -727,9 +727,9 @@ export class MCPServer {
         };
       });
 
-      targetServer.setRequestHandler(CancelTaskRequestSchema, async (request: any) => {
+      targetServer.setRequestHandler(CancelTaskRequestSchema, async (request: any, extra: any) => {
         const { taskId } = request.params;
-        const task = taskManager.cancelTask(taskId);
+        const task = taskManager.cancelTask(taskId, extra?.sessionId);
         return {
           taskId: task.taskId,
           status: task.status,

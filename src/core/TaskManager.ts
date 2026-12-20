@@ -17,6 +17,10 @@ export interface TaskState {
 
 export class TaskManager {
   private tasks = new Map<string, TaskState>();
+  // Owning session per task, kept out of TaskState so it is never
+  // serialized back to clients. Undefined for transports without
+  // sessions (e.g. stdio), where there is a single client.
+  private taskSessions = new Map<string, string | undefined>();
   private defaultTtl: number;
   private defaultPollInterval: number;
   private maxTasks: number;
@@ -27,7 +31,7 @@ export class TaskManager {
     this.maxTasks = options?.maxTasks ?? 100;
   }
 
-  createTask(requestedTtl?: number): TaskState {
+  createTask(requestedTtl?: number, sessionId?: string): TaskState {
     if (this.tasks.size >= this.maxTasks) {
       this.cleanup();
       if (this.tasks.size >= this.maxTasks) {
@@ -46,14 +50,22 @@ export class TaskManager {
     };
 
     this.tasks.set(task.taskId, task);
+    this.taskSessions.set(task.taskId, sessionId);
     logger.debug(`Task created: ${task.taskId}`);
     return task;
   }
 
-  getTask(taskId: string): TaskState | undefined {
+  getTask(taskId: string, sessionId?: string): TaskState | undefined {
     const task = this.tasks.get(taskId);
     if (task && this.isExpired(task)) {
       this.tasks.delete(taskId);
+      this.taskSessions.delete(taskId);
+      return undefined;
+    }
+    // A task is only visible to the session that created it. A mismatch
+    // returns the same result as an unknown task ID so callers cannot
+    // probe for other sessions' tasks.
+    if (task && this.taskSessions.get(taskId) !== sessionId) {
       return undefined;
     }
     return task;
@@ -86,9 +98,11 @@ export class TaskManager {
     return task;
   }
 
-  cancelTask(taskId: string): TaskState {
+  cancelTask(taskId: string, sessionId?: string): TaskState {
     const task = this.tasks.get(taskId);
-    if (!task) throw new Error(`Task not found: ${taskId}`);
+    if (!task || this.taskSessions.get(taskId) !== sessionId) {
+      throw new Error(`Task not found: ${taskId}`);
+    }
 
     const terminalStatuses: TaskStatus[] = ['completed', 'failed', 'cancelled'];
     if (terminalStatuses.includes(task.status)) {
@@ -98,9 +112,15 @@ export class TaskManager {
     return this.updateStatus(taskId, 'cancelled', 'Task was cancelled by request');
   }
 
-  listTasks(cursor?: string, limit: number = 50): { tasks: TaskState[]; nextCursor?: string } {
+  listTasks(
+    cursor?: string,
+    limit: number = 50,
+    sessionId?: string
+  ): { tasks: TaskState[]; nextCursor?: string } {
     this.cleanup();
-    const allTasks = Array.from(this.tasks.values());
+    const allTasks = Array.from(this.tasks.values()).filter(
+      (task) => this.taskSessions.get(task.taskId) === sessionId
+    );
     const startIndex = cursor ? parseInt(cursor, 10) : 0;
     const slice = allTasks.slice(startIndex, startIndex + limit);
     const nextCursor =
@@ -108,10 +128,10 @@ export class TaskManager {
     return { tasks: slice, nextCursor };
   }
 
-  waitForCompletion(taskId: string, timeoutMs: number = 30000): Promise<TaskState> {
+  waitForCompletion(taskId: string, timeoutMs: number = 30000, sessionId?: string): Promise<TaskState> {
     return new Promise((resolve, reject) => {
       const checkInterval = setInterval(() => {
-        const task = this.getTask(taskId);
+        const task = this.getTask(taskId, sessionId);
         if (!task) {
           clearInterval(checkInterval);
           reject(new Error(`Task not found: ${taskId}`));
@@ -127,7 +147,7 @@ export class TaskManager {
 
       setTimeout(() => {
         clearInterval(checkInterval);
-        const task = this.getTask(taskId);
+        const task = this.getTask(taskId, sessionId);
         if (task) resolve(task);
         else reject(new Error(`Task not found: ${taskId}`));
       }, timeoutMs);
@@ -144,6 +164,7 @@ export class TaskManager {
     for (const [id, task] of this.tasks) {
       if (this.isExpired(task)) {
         this.tasks.delete(id);
+        this.taskSessions.delete(id);
       }
     }
   }

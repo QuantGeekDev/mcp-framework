@@ -353,4 +353,51 @@ describe('TaskManager', () => {
       expect(task.ttl).toBe(120000);
     });
   });
+
+  describe('session binding', () => {
+    it('only lets the owning session read a task', () => {
+      const task = manager.createTask(undefined, 'session-a');
+      expect(manager.getTask(task.taskId, 'session-a')?.taskId).toBe(task.taskId);
+      // Another session, and a caller with no session, must see the same
+      // result as for a task that does not exist.
+      expect(manager.getTask(task.taskId, 'session-b')).toBeUndefined();
+      expect(manager.getTask(task.taskId)).toBeUndefined();
+      expect(manager.getTask('nonexistent', 'session-b')).toBeUndefined();
+    });
+
+    it('does not expose a completed result to another session', () => {
+      const task = manager.createTask(undefined, 'session-a');
+      manager.completeTask(task.taskId, { secret: true });
+      expect(manager.getTask(task.taskId, 'session-b')).toBeUndefined();
+      expect(manager.getTask(task.taskId, 'session-a')?.result).toEqual({ secret: true });
+    });
+
+    it('only lets the owning session cancel a task', () => {
+      const task = manager.createTask(undefined, 'session-a');
+      expect(() => manager.cancelTask(task.taskId, 'session-b')).toThrow(
+        `Task not found: ${task.taskId}`
+      );
+      expect(() => manager.cancelTask(task.taskId)).toThrow(`Task not found: ${task.taskId}`);
+      // The failed attempts must not have cancelled the owner's task.
+      expect(manager.getTask(task.taskId, 'session-a')?.status).toBe('working');
+      expect(manager.cancelTask(task.taskId, 'session-a').status).toBe('cancelled');
+    });
+
+    it('only lists tasks belonging to the requesting session', () => {
+      const mine = manager.createTask(undefined, 'session-a');
+      manager.createTask(undefined, 'session-b');
+      manager.createTask();
+      expect(manager.listTasks(undefined, 50, 'session-a').tasks.map((t) => t.taskId)).toEqual([
+        mine.taskId,
+      ]);
+      expect(manager.listTasks(undefined, 50, 'session-c').tasks).toEqual([]);
+    });
+
+    it('keeps unbound (no-session) tasks working for no-session callers', () => {
+      const task = manager.createTask();
+      expect(manager.getTask(task.taskId)?.taskId).toBe(task.taskId);
+      expect(manager.listTasks().tasks.map((t) => t.taskId)).toEqual([task.taskId]);
+      expect(manager.cancelTask(task.taskId).status).toBe('cancelled');
+    });
+  });
 });
