@@ -3,7 +3,7 @@ import { IncomingMessage, ServerResponse, createServer, Server as HttpServer } f
 import { AbstractTransport } from '../base.js';
 import { JSONRPCMessage, isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { HttpStreamTransportConfig } from './types.js';
+import { DEFAULT_SESSION_CONFIG, HttpStreamTransportConfig } from './types.js';
 import { DEFAULT_CORS_CONFIG } from '../sse/types.js';
 import { logger } from '../../core/Logger.js';
 import { ProtectedResourceMetadata } from '../../auth/metadata/protected-resource.js';
@@ -25,6 +25,11 @@ export class HttpStreamTransport extends AbstractTransport {
   private _healthPath: string | null;
 
   private _transports: { [sessionId: string]: StreamableHTTPServerTransport } = {};
+  private _sessionTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
+  /** Initialize requests that passed the cap check but have not registered a session yet. */
+  private _pendingSessions = 0;
+  private _maxConcurrentSessions: number;
+  private _sessionTimeoutMs: number;
 
   constructor(config: HttpStreamTransportConfig = {}) {
     super();
@@ -33,6 +38,14 @@ export class HttpStreamTransport extends AbstractTransport {
     this._port = config.port || 8080;
     this._endpoint = config.endpoint || '/mcp';
     this._enableJsonResponse = config.responseMode === 'batch';
+    // Enforce the documented session limits (#203). An explicit non-positive
+    // or non-finite value disables that limit; omitting it uses the default.
+    const maxSessions = config.session?.maxConcurrentSessions ?? DEFAULT_SESSION_CONFIG.maxConcurrentSessions!;
+    this._maxConcurrentSessions =
+      Number.isFinite(maxSessions) && maxSessions > 0 ? Math.floor(maxSessions) : Number.POSITIVE_INFINITY;
+    const sessionTimeout = config.session?.sessionTimeout ?? DEFAULT_SESSION_CONFIG.sessionTimeout!;
+    this._sessionTimeoutMs =
+      Number.isFinite(sessionTimeout) && sessionTimeout > 0 ? sessionTimeout : Number.POSITIVE_INFINITY;
 
     // Health endpoint: enabled by default at /health
     const healthEnabled = config.health?.enabled !== false;
@@ -163,8 +176,19 @@ export class HttpStreamTransport extends AbstractTransport {
     if (sessionId && this._transports[sessionId]) {
       // Existing session
       transport = this._transports[sessionId];
+      this.touchSession(sessionId);
       logger.debug(`Reusing existing session: ${sessionId}`);
     } else if (isInitialize || isReInitialize) {
+      if (Object.keys(this._transports).length + this._pendingSessions >= this._maxConcurrentSessions) {
+        logger.warn(
+          `Rejecting initialize request: concurrent session limit (${this._maxConcurrentSessions}) reached`
+        );
+        this.sendError(res, 503, -32000, 'Too many concurrent sessions');
+        return;
+      }
+      this._pendingSessions += 1;
+      let sessionRegistered = false;
+      try {
       if (isReInitialize) {
         logger.info(`Stale session ID ${sessionId} — creating new session for re-initialization`);
       } else {
@@ -176,6 +200,12 @@ export class HttpStreamTransport extends AbstractTransport {
         onsessioninitialized: (sessionId: string) => {
           logger.info(`Session initialized: ${sessionId}`);
           this._transports[sessionId] = transport;
+          // The session is now counted in _transports; release the reservation.
+          if (!sessionRegistered) {
+            sessionRegistered = true;
+            this._pendingSessions -= 1;
+          }
+          this.touchSession(sessionId);
         },
         enableJsonResponse: this._enableJsonResponse,
       });
@@ -183,6 +213,7 @@ export class HttpStreamTransport extends AbstractTransport {
       transport.onclose = () => {
         if (transport.sessionId) {
           logger.info(`Transport closed for session: ${transport.sessionId}`);
+          this.clearSessionTimer(transport.sessionId);
           delete this._transports[transport.sessionId];
         }
       };
@@ -204,6 +235,9 @@ export class HttpStreamTransport extends AbstractTransport {
       await requestContext.run(authData, async () => {
         await transport.handleRequest(req, res, body);
       });
+      } finally {
+        if (!sessionRegistered) this._pendingSessions -= 1;
+      }
       return;
     } else if (!sessionId) {
       // No session ID and not an initialize request
@@ -219,6 +253,32 @@ export class HttpStreamTransport extends AbstractTransport {
     await requestContext.run(authData, async () => {
       await transport.handleRequest(req, res, body);
     });
+  }
+
+  /** (Re)arm the idle timer for a session; expiry closes and forgets it. */
+  private touchSession(sessionId: string): void {
+    this.clearSessionTimer(sessionId);
+    if (!Number.isFinite(this._sessionTimeoutMs)) return;
+    const timer = setTimeout(() => {
+      this._sessionTimers.delete(sessionId);
+      const transport = this._transports[sessionId];
+      if (!transport) return;
+      logger.info(`Session timed out after ${this._sessionTimeoutMs}ms idle: ${sessionId}`);
+      delete this._transports[sessionId];
+      transport.close().catch((error) => {
+        logger.error(`Error closing timed-out session ${sessionId}: ${error}`);
+      });
+    }, this._sessionTimeoutMs);
+    timer.unref?.();
+    this._sessionTimers.set(sessionId, timer);
+  }
+
+  private clearSessionTimer(sessionId: string): void {
+    const timer = this._sessionTimers.get(sessionId);
+    if (timer) {
+      clearTimeout(timer);
+      this._sessionTimers.delete(sessionId);
+    }
   }
 
   private async readRequestBody(req: IncomingMessage): Promise<any> {
@@ -317,6 +377,8 @@ export class HttpStreamTransport extends AbstractTransport {
       return;
     }
 
+    for (const timer of this._sessionTimers.values()) clearTimeout(timer);
+    this._sessionTimers.clear();
     for (const transport of Object.values(this._transports)) {
       try {
         await transport.close();
