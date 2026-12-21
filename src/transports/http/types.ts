@@ -37,13 +37,15 @@ export interface SessionConfig {
   allowClientTermination?: boolean;
 
   /**
-   * Maximum number of concurrent sessions
+   * Maximum number of concurrent sessions; initialize requests beyond
+   * the cap are rejected with HTTP 503. Set to 0 to disable the cap.
    * Default: 100
    */
   maxConcurrentSessions?: number;
 
   /**
-   * Session timeout in milliseconds
+   * Idle session timeout in milliseconds; sessions with no request for
+   * this long are closed and forgotten. Set to 0 to disable.
    * Default: 300000 (5 minutes)
    */
   sessionTimeout?: number;
