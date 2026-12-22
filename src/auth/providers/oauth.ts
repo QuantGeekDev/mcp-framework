@@ -54,7 +54,11 @@ export class OAuthAuthProvider implements AuthProvider {
         throw new Error('OAuth introspection validation requires introspection config');
       }
 
-      this.validator = new IntrospectionValidator(this.config.validation.introspection);
+      this.validator = new IntrospectionValidator({
+        ...this.config.validation.introspection,
+        audience: this.config.validation.audience,
+        issuer: this.config.validation.issuer,
+      });
       logger.info('OAuthAuthProvider initialized with introspection validation');
     }
 

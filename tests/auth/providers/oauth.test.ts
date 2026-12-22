@@ -163,6 +163,56 @@ describe('OAuthAuthProvider', () => {
       }
     });
 
+    it('should reject introspected token issued for a different audience', async () => {
+      const now = Math.floor(Date.now() / 1000);
+      const token = 'introspection-wrong-audience-token';
+
+      mockServer.registerTokenForIntrospection(
+        token,
+        {
+          sub: 'introspection-user',
+          iss: mockServer.getIssuer(),
+          aud: 'https://other-resource.example.com',
+          exp: now + 3600,
+          scope: 'read',
+        },
+        true
+      );
+
+      const req = createMockRequest({
+        authorization: `Bearer ${token}`,
+      });
+
+      const result = await introspectionProvider.authenticate(req);
+
+      expect(result).toBe(false);
+    });
+
+    it('should reject introspected token from a different issuer', async () => {
+      const now = Math.floor(Date.now() / 1000);
+      const token = 'introspection-wrong-issuer-token';
+
+      mockServer.registerTokenForIntrospection(
+        token,
+        {
+          sub: 'introspection-user',
+          iss: 'https://other-issuer.example.com',
+          aud: mockServer.getAudience(),
+          exp: now + 3600,
+          scope: 'read',
+        },
+        true
+      );
+
+      const req = createMockRequest({
+        authorization: `Bearer ${token}`,
+      });
+
+      const result = await introspectionProvider.authenticate(req);
+
+      expect(result).toBe(false);
+    });
+
     it('should reject inactive token', async () => {
       const token = 'introspection-inactive-token';
 
