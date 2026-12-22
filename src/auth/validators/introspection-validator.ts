@@ -7,6 +7,18 @@ export interface IntrospectionConfig {
   clientId: string;
   clientSecret: string;
   cacheTTL?: number;
+  /**
+   * Expected token audience. When set (and not '*'), an active token whose
+   * `aud` does not include this value is rejected, so a token issued for a
+   * different resource sharing the same authorization server cannot be
+   * replayed here. OAuthAuthProvider forwards its validation audience.
+   */
+  audience?: string;
+  /**
+   * Expected token issuer. When set, an active token whose `iss` differs
+   * is rejected. OAuthAuthProvider forwards its validation issuer.
+   */
+  issuer?: string;
 }
 
 interface IntrospectionResponse {
@@ -31,7 +43,8 @@ interface CachedIntrospection {
 }
 
 export class IntrospectionValidator {
-  private config: Required<IntrospectionConfig>;
+  private config: Required<Omit<IntrospectionConfig, 'audience' | 'issuer'>> &
+    Pick<IntrospectionConfig, 'audience' | 'issuer'>;
   private cache: Map<string, CachedIntrospection>;
 
   constructor(config: IntrospectionConfig) {
@@ -187,6 +200,21 @@ export class IntrospectionValidator {
 
     if (!response.aud) {
       throw new Error('Introspection response missing required field: aud');
+    }
+
+    if (this.config.issuer && response.iss !== this.config.issuer) {
+      throw new Error(
+        `Token issuer mismatch. Expected ${this.config.issuer}, got ${response.iss}`
+      );
+    }
+
+    if (this.config.audience && this.config.audience !== '*') {
+      const audiences = Array.isArray(response.aud) ? response.aud : [response.aud];
+      if (!audiences.includes(this.config.audience)) {
+        throw new Error(
+          `Token audience mismatch. Expected ${this.config.audience}, got aud: ${audiences.join(', ')}`
+        );
+      }
     }
 
     if (!response.exp) {
