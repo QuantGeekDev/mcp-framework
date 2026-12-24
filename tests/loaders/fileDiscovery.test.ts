@@ -83,6 +83,26 @@ describe('File Discovery Utilities', () => {
       expect(files).not.toContain('another.spec.js');
     });
 
+    it('should treat dots in exclude globs literally and anchor the match', async () => {
+      // '*.d.ts' (declaration files) must not exclude a plain 'ad.ts' tool,
+      // and '*.test.js' must not exclude 'atest.js': the '.' in a glob is a
+      // literal dot, not a regex wildcard, and the match covers the whole name.
+      await fs.writeFile(join(testDir, 'ad.ts'), 'export default class Ad {}');
+      await fs.writeFile(join(testDir, 'atest.js'), 'export default class Atest {}');
+      await fs.writeFile(join(testDir, 'types.d.ts'), 'export declare class Types {}');
+      await fs.writeFile(join(testDir, 'tool.test.js'), 'test file');
+
+      const files = await discoverFilesRecursively(testDir, {
+        extensions: ['.js', '.ts'],
+        excludePatterns: ['*.d.ts', '*.test.js'],
+      });
+
+      expect(files).toContain('ad.ts');
+      expect(files).toContain('atest.js');
+      expect(files).not.toContain('types.d.ts');
+      expect(files).not.toContain('tool.test.js');
+    });
+
     it('should handle multiple file extensions', async () => {
       await fs.writeFile(join(testDir, 'tool.js'), 'js file');
       await fs.writeFile(join(testDir, 'tool.ts'), 'ts file');

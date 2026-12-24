@@ -225,6 +225,17 @@ describe('getValidatedCorsOrigin', () => {
     expect(result).toBe('http://localhost:3000');
   });
 
+  it('should not reflect a disallowed origin when allowedOrigins is configured', () => {
+    const req = createMockReq('http://evil.example.com');
+    const config: OriginValidationConfig = {
+      allowedOrigins: ['http://localhost:3000'],
+    };
+
+    const result = getValidatedCorsOrigin(req, config);
+
+    expect(result).toBe('http://localhost:3000');
+  });
+
   it('should return first allowed origin when Origin is null', () => {
     const req = createMockReq('null');
     const config: OriginValidationConfig = {

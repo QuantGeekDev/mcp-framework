@@ -59,7 +59,16 @@ export function getValidatedCorsOrigin(
   }
   const origin = req.headers['origin'];
   if (origin && origin !== 'null') {
-    return origin;
+    // Only reflect the request origin when it is actually on the allowlist;
+    // reflecting any origin would defeat the allowlist for CORS purposes.
+    const normalizedOrigin = normalizeOrigin(origin);
+    if (
+      config.allowedOrigins.some(
+        (allowed) => normalizeOrigin(allowed) === normalizedOrigin
+      )
+    ) {
+      return origin;
+    }
   }
   return config.allowedOrigins[0];
 }

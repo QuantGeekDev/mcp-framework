@@ -44,8 +44,14 @@ export async function discoverFilesRecursively(
             // Check if file should be excluded
             const isExcluded = excludePatterns.some((pattern) => {
               if (pattern.includes('*')) {
-                const regex = new RegExp(pattern.replace('*', '.*'));
-                return regex.test(entry.name);
+                // Glob match: '*' is the only wildcard. Escape every other
+                // regex metacharacter (so the '.' in '*.d.ts' stays a literal
+                // dot) and anchor the match to the whole file name.
+                const source = pattern
+                  .split('*')
+                  .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+                  .join('.*');
+                return new RegExp(`^${source}$`).test(entry.name);
               }
               return entry.name === pattern;
             });
