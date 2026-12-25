@@ -7,6 +7,11 @@ export interface IntrospectionConfig {
   clientId: string;
   clientSecret: string;
   cacheTTL?: number;
+  /**
+   * Abort the introspection request after this many ms (default 5000).
+   * Must be a positive integer no greater than 2147483647.
+   */
+  requestTimeoutMs?: number;
 }
 
 interface IntrospectionResponse {
@@ -35,9 +40,23 @@ export class IntrospectionValidator {
   private cache: Map<string, CachedIntrospection>;
 
   constructor(config: IntrospectionConfig) {
+    // Validate here, once: AbortSignal.timeout throws on undefined, NaN,
+    // fractional, negative, or >2^31-1 delays (the last also wraps Node's
+    // timer to ~1ms), which would otherwise fail every authentication.
+    const requestTimeoutMs = config.requestTimeoutMs ?? 5000;
+    if (
+      !Number.isInteger(requestTimeoutMs) ||
+      requestTimeoutMs <= 0 ||
+      requestTimeoutMs > 2147483647
+    ) {
+      throw new RangeError(
+        `requestTimeoutMs must be a positive integer no greater than 2147483647, got ${config.requestTimeoutMs}`
+      );
+    }
     this.config = {
-      cacheTTL: config.cacheTTL || 300000,
       ...config,
+      cacheTTL: config.cacheTTL || 300000,
+      requestTimeoutMs,
     };
     this.cache = new Map();
 
@@ -92,6 +111,7 @@ export class IntrospectionValidator {
           Authorization: `Basic ${credentials}`,
         },
         body: new URLSearchParams({ token }),
+        signal: AbortSignal.timeout(this.config.requestTimeoutMs),
       });
 
       if (!response.ok) {
@@ -111,11 +131,12 @@ export class IntrospectionValidator {
       );
       return data;
     } catch (error) {
-      if (error instanceof Error) {
-        logger.error(`Introspection request failed: ${error.message}`);
-        throw new Error(`Introspection request failed: ${error.message}`);
-      }
-      throw new Error('Introspection request failed: Unknown error');
+      // AbortSignal.timeout rejects with a DOMException, which is not
+      // always an Error instance; keep its message either way.
+      const message = error instanceof Error ? error.message
+        : (error as { message?: string })?.message ?? String(error);
+      logger.error(`Introspection request failed: ${message}`);
+      throw new Error(`Introspection request failed: ${message}`);
     }
   }
 

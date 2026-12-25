@@ -199,3 +199,64 @@ describe('HttpStreamTransport', () => {
     });
   });
 });
+
+describe('HttpStreamTransport request body decoding', () => {
+  it('does not corrupt multi-byte UTF-8 split across chunks', async () => {
+    const { EventEmitter } = await import('node:events');
+    const transport = new HttpStreamTransport({ port: 0 });
+    const payload = JSON.stringify({ jsonrpc: '2.0', method: 'tools/call', params: { text: 'héllo→世界' } });
+    const bytes = Buffer.from(payload, 'utf8');
+    // Split inside the 3-byte '→' sequence.
+    const splitAt = bytes.indexOf(Buffer.from('→', 'utf8')) + 1;
+    const req: any = new EventEmitter();
+    const promise = (transport as any).readRequestBody(req);
+    req.emit('data', bytes.subarray(0, splitAt));
+    req.emit('data', bytes.subarray(splitAt));
+    req.emit('end');
+    await expect(promise).resolves.toEqual(JSON.parse(payload));
+  });
+});
+
+describe('HttpStreamTransport request body limits and strict UTF-8', () => {
+  async function readBody(config: any, chunks: Buffer[]): Promise<any> {
+    const { EventEmitter } = await import('node:events');
+    const transport = new HttpStreamTransport({ port: 0, ...config });
+    const req: any = new EventEmitter();
+    req.destroy = () => {};
+    const promise = (transport as any).readRequestBody(req);
+    for (const chunk of chunks) req.emit('data', chunk);
+    req.emit('end');
+    return promise;
+  }
+
+  it('rejects invalid UTF-8 instead of silently replacing it', async () => {
+    const body = Buffer.concat([
+      Buffer.from('{"jsonrpc":"2.0","params":{"text":"'),
+      Buffer.from([0xff, 0xfe]),
+      Buffer.from('"}}'),
+    ]);
+    await expect(readBody({}, [body])).rejects.toThrow();
+  });
+
+  it('accepts a UTF-8 BOM before the JSON body', async () => {
+    const body = Buffer.concat([
+      Buffer.from([0xef, 0xbb, 0xbf]),
+      Buffer.from('{"jsonrpc":"2.0","id":1}'),
+    ]);
+    await expect(readBody({}, [body])).resolves.toEqual({ jsonrpc: '2.0', id: 1 });
+  });
+
+  it('enforces a string maxMessageSize as documented ("1kb")', async () => {
+    const body = Buffer.from(JSON.stringify({ data: 'x'.repeat(2048) }));
+    await expect(readBody({ maxMessageSize: '1kb' }, [body])).rejects.toThrow(
+      /exceeds maximum size/
+    );
+  });
+
+  it('falls back to the default cap for a NaN maxMessageSize', async () => {
+    const body = Buffer.from(JSON.stringify({ data: 'x'.repeat(4 * 1024 * 1024) }));
+    await expect(readBody({ maxMessageSize: NaN }, [body])).rejects.toThrow(
+      /exceeds maximum size/
+    );
+  });
+});

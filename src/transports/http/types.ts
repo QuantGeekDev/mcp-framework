@@ -82,9 +82,10 @@ export interface HttpStreamTransportConfig {
   batchTimeout?: number;
 
   /**
-   * Maximum message size in bytes
+   * Maximum message size: bytes as a number, or a string such as
+   * "512kb" / "4mb" (default 4mb). Invalid values fall back to the default.
    */
-  maxMessageSize?: number;
+  maxMessageSize?: number | string;
 
   /**
    * Session configuration

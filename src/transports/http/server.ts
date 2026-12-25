@@ -13,6 +13,43 @@ import { validateOrigin } from '../utils/origin-validator.js';
 import { requestContext, RequestContextData } from '../../utils/requestContext.js';
 import { AuthResult } from '../../auth/types.js';
 
+const DEFAULT_MAX_MESSAGE_SIZE = 4 * 1024 * 1024;
+
+// Strict: invalid UTF-8 must be rejected, not silently replaced with
+// U+FFFD inside JSON string values. Also strips a leading BOM.
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
+
+/**
+ * Resolve maxMessageSize to a byte count. Accepts the documented string
+ * form ("4mb") as well as a number; anything else (NaN, Infinity, <= 0,
+ * unparseable) falls back to the default so the cap can never be
+ * silently disabled by a bad config value.
+ */
+function parseMaxMessageSize(value: number | string | undefined): number {
+  if (value === undefined) return DEFAULT_MAX_MESSAGE_SIZE;
+  if (typeof value === 'number') {
+    if (Number.isFinite(value) && value > 0) return value;
+  } else {
+    const match = /^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?$/i.exec(value.trim());
+    if (match) {
+      const multipliers: Record<string, number> = {
+        b: 1,
+        kb: 1024,
+        mb: 1024 ** 2,
+        gb: 1024 ** 3,
+      };
+      const bytes = Math.floor(
+        Number(match[1]) * multipliers[(match[2] ?? 'b').toLowerCase()]
+      );
+      if (bytes > 0) return bytes;
+    }
+  }
+  logger.warn(
+    `Invalid maxMessageSize ${String(value)}; falling back to ${DEFAULT_MAX_MESSAGE_SIZE} bytes`
+  );
+  return DEFAULT_MAX_MESSAGE_SIZE;
+}
+
 export class HttpStreamTransport extends AbstractTransport {
   readonly type = 'http-stream';
   private _isRunning = false;
@@ -21,6 +58,7 @@ export class HttpStreamTransport extends AbstractTransport {
   private _endpoint: string;
   private _enableJsonResponse: boolean = false;
   private _config: HttpStreamTransportConfig;
+  private _maxMessageSize: number;
   private _oauthMetadata?: ProtectedResourceMetadata;
   private _healthPath: string | null;
 
@@ -30,6 +68,7 @@ export class HttpStreamTransport extends AbstractTransport {
     super();
 
     this._config = config;
+    this._maxMessageSize = parseMaxMessageSize(config.maxMessageSize);
     this._port = config.port || 8080;
     this._endpoint = config.endpoint || '/mcp';
     this._enableJsonResponse = config.responseMode === 'batch';
@@ -222,21 +261,25 @@ export class HttpStreamTransport extends AbstractTransport {
   }
 
   private async readRequestBody(req: IncomingMessage): Promise<any> {
-    const maxSize = this._config.maxMessageSize ?? 4 * 1024 * 1024;
+    const maxSize = this._maxMessageSize;
     return new Promise((resolve, reject) => {
-      let body = '';
+      const chunks: Buffer[] = [];
       let size = 0;
-      req.on('data', (chunk) => {
+      req.on('data', (chunk: Buffer) => {
         size += chunk.length;
         if (size > maxSize) {
+          chunks.length = 0;
           req.destroy();
           reject(new Error(`Request body exceeds maximum size of ${maxSize} bytes`));
           return;
         }
-        body += chunk.toString();
+        chunks.push(chunk);
       });
       req.on('end', () => {
         try {
+          // Decode once, after concatenation: decoding chunk by chunk
+          // corrupts multi-byte UTF-8 characters split across chunks.
+          const body = utf8Decoder.decode(Buffer.concat(chunks, size));
           const parsed = body ? JSON.parse(body) : null;
           resolve(parsed);
         } catch (error) {
