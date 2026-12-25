@@ -290,3 +290,75 @@ describe('IntrospectionValidator', () => {
     });
   });
 });
+
+describe('IntrospectionValidator request timeout', () => {
+  it('aborts a hanging introspection endpoint instead of waiting forever', async () => {
+    const originalFetch = globalThis.fetch;
+    let sawSignal = false;
+    globalThis.fetch = ((_url: any, init: any) => new Promise((_resolve, reject) => {
+      sawSignal = init?.signal instanceof AbortSignal;
+      init?.signal?.addEventListener('abort', () => reject(init.signal.reason));
+    })) as any;
+    try {
+      const validator = new IntrospectionValidator({
+        endpoint: 'https://auth.example.com/introspect',
+        clientId: 'id',
+        clientSecret: 'secret',
+        requestTimeoutMs: 20,
+      } as any);
+      await expect(validator.validate('some-token')).rejects.toThrow();
+      expect(sawSignal).toBe(true);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  }, 5000);
+});
+
+describe('IntrospectionValidator requestTimeoutMs config', () => {
+  const base = {
+    endpoint: 'https://auth.example.com/introspect',
+    clientId: 'id',
+    clientSecret: 'secret',
+  };
+
+  it('treats an explicit undefined requestTimeoutMs as the default', async () => {
+    const originalFetch = globalThis.fetch;
+    let signal: AbortSignal | undefined;
+    globalThis.fetch = (async (_url: any, init: any) => {
+      signal = init?.signal;
+      return {
+        ok: true,
+        json: async () => ({
+          active: true,
+          sub: 'user-1',
+          iss: 'https://auth.example.com',
+          aud: 'mcp',
+          exp: Math.floor(Date.now() / 1000) + 3600,
+        }),
+      };
+    }) as any;
+    try {
+      const validator = new IntrospectionValidator({
+        ...base,
+        cacheTTL: undefined,
+        requestTimeoutMs: undefined,
+      } as any);
+      expect((validator as any).config.requestTimeoutMs).toBe(5000);
+      expect((validator as any).config.cacheTTL).toBe(300000);
+      await expect(validator.validate('some-token')).resolves.toMatchObject({ sub: 'user-1' });
+      expect(signal).toBeInstanceOf(AbortSignal);
+      expect(signal?.aborted).toBe(false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it.each([0, -1, NaN, Infinity, 1.5, 2 ** 31])(
+    'rejects invalid requestTimeoutMs %s at construction',
+    (requestTimeoutMs) => {
+      expect(
+        () => new IntrospectionValidator({ ...base, requestTimeoutMs } as any)
+      ).toThrow(/requestTimeoutMs/);
+    }
+  );
+});
