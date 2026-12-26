@@ -18,9 +18,11 @@ export class Logger {
       this.initFileLogging(logDir, timestamp);
     }
 
+    // Only the exit hook: installing SIGINT/SIGTERM handlers here would
+    // swallow the signals (a listener suppresses Node's default
+    // termination), leaving a process that imported the logger unable
+    // to be stopped with Ctrl-C. Server shutdown owns signal handling.
     process.on("exit", () => this.close());
-    process.on("SIGINT", () => this.close());
-    process.on("SIGTERM", () => this.close());
   }
 
   private async initFileLogging(logDir: string, timestamp: string): Promise<void> {

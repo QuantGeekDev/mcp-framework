@@ -95,7 +95,17 @@ export abstract class MCPPrompt<TArgs extends Record<string, any> = {}>
   async getMessages(args: Record<string, unknown> = {}) {
     const zodSchema = z.object(
       Object.fromEntries(
-        Object.entries(this.schema).map(([key, schema]) => [key, schema.type])
+        Object.entries(this.schema).map(([key, schema]) => {
+          // An argument advertised as not required must be omittable:
+          // promptDefinition reports required ?? false, so validation has
+          // to agree. Types that already accept omission (optional /
+          // default) are left alone so defaults still apply.
+          const omittable =
+            schema.required === true ||
+            schema.type instanceof z.ZodOptional ||
+            schema.type instanceof z.ZodDefault;
+          return [key, omittable ? schema.type : schema.type.optional()];
+        })
       )
     );
 
