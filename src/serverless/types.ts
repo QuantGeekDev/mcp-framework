@@ -37,6 +37,8 @@ export interface APIGatewayV2Event {
     [key: string]: unknown;
   };
   headers: Record<string, string | undefined>;
+  /** Cookies sent by the client; API Gateway v2 moves them out of headers. */
+  cookies?: string[];
   queryStringParameters?: Record<string, string | undefined> | null;
   body?: string | null;
   isBase64Encoded?: boolean;
@@ -60,6 +62,8 @@ export interface APIGatewayV1Result {
 export interface APIGatewayV2Result {
   statusCode: number;
   headers: Record<string, string>;
+  /** Set-Cookie values; API Gateway v2 expects them here, not in headers. */
+  cookies?: string[];
   body: string;
   isBase64Encoded: boolean;
 }

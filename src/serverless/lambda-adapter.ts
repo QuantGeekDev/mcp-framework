@@ -47,6 +47,16 @@ export function lambdaEventToRequest(event: LambdaEvent, basePath?: string): Req
         }
       }
     }
+
+    // API Gateway v2 delivers cookies in a separate array, not the
+    // Cookie header; fold them back in so cookie auth keeps working.
+    if (event.cookies && event.cookies.length > 0) {
+      const existing = headers.get('cookie');
+      headers.set(
+        'cookie',
+        existing ? `${existing}; ${event.cookies.join('; ')}` : event.cookies.join('; '),
+      );
+    }
   } else {
     const v1 = event as APIGatewayV1Event;
     method = v1.httpMethod;
@@ -94,9 +104,14 @@ export function lambdaEventToRequest(event: LambdaEvent, basePath?: string): Req
     }
   }
 
-  // Strip basePath prefix
-  if (basePath && path.startsWith(basePath)) {
-    path = path.slice(basePath.length) || '/';
+  // Strip basePath prefix, but only on a path-segment boundary:
+  // '/prod' must not turn '/production/mcp' into 'uction/mcp'
+  // (which would also corrupt the URL host below).
+  if (basePath) {
+    const prefix = basePath.replace(/\/+$/, '');
+    if (prefix && (path === prefix || path.startsWith(prefix + '/'))) {
+      path = path.slice(prefix.length) || '/';
+    }
   }
 
   const url = `https://lambda.local${path}${queryString ? '?' + queryString : ''}`;
@@ -132,9 +147,20 @@ export async function responseToLambdaResult(
   });
 
   if (isV2Event(event)) {
+    // API Gateway v2 takes Set-Cookie values in a cookies array.
+    // Leaving them in headers merges them with ', ', which corrupts
+    // Expires dates (they contain a comma themselves).
+    const cookies =
+      typeof response.headers.getSetCookie === 'function'
+        ? response.headers.getSetCookie()
+        : [];
+    if (cookies.length > 0) {
+      delete headers['set-cookie'];
+    }
     const result: APIGatewayV2Result = {
       statusCode: response.status,
       headers,
+      ...(cookies.length > 0 && { cookies }),
       body,
       isBase64Encoded: false,
     };

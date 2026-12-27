@@ -197,6 +197,39 @@ describe('lambdaEventToRequest', () => {
       const req = lambdaEventToRequest(makeV2Event({ headers: {} }));
       expect(req).toBeDefined();
     });
+
+    it('does not strip basePath from a path that only shares a prefix', () => {
+      const req = lambdaEventToRequest(
+        makeV2Event({ rawPath: '/production/mcp' }),
+        '/prod',
+      );
+      const url = new URL(req.url);
+      expect(url.host).toBe('lambda.local');
+      expect(url.pathname).toBe('/production/mcp');
+    });
+
+    it('strips basePath given with a trailing slash', () => {
+      const req = lambdaEventToRequest(
+        makeV2Event({ rawPath: '/prod/mcp' }),
+        '/prod/',
+      );
+      expect(new URL(req.url).pathname).toBe('/mcp');
+    });
+
+    it('forwards v2 cookies as a Cookie header', () => {
+      const req = lambdaEventToRequest(makeV2Event({
+        cookies: ['session=abc', 'theme=dark'],
+      }));
+      expect(req.headers.get('cookie')).toBe('session=abc; theme=dark');
+    });
+
+    it('merges v2 cookies with an existing Cookie header', () => {
+      const req = lambdaEventToRequest(makeV2Event({
+        headers: { cookie: 'existing=1' },
+        cookies: ['session=abc'],
+      }));
+      expect(req.headers.get('cookie')).toBe('existing=1; session=abc');
+    });
   });
 });
 
@@ -227,5 +260,18 @@ describe('responseToLambdaResult', () => {
     const result = await responseToLambdaResult(response, makeV2Event());
     expect(result.statusCode).toBe(200);
     expect(result.body).toBe('');
+  });
+
+  it('returns v2 Set-Cookie values in the cookies array, unmerged', async () => {
+    const headers = new Headers();
+    headers.append('set-cookie', 'session=abc; Expires=Wed, 21 Oct 2026 07:28:00 GMT; Path=/');
+    headers.append('set-cookie', 'theme=dark; Path=/');
+    const response = new Response('ok', { status: 200, headers });
+    const result = await responseToLambdaResult(response, makeV2Event());
+    expect('cookies' in result && result.cookies).toEqual([
+      'session=abc; Expires=Wed, 21 Oct 2026 07:28:00 GMT; Path=/',
+      'theme=dark; Path=/',
+    ]);
+    expect(result.headers['set-cookie']).toBeUndefined();
   });
 });
