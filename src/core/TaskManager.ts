@@ -41,7 +41,14 @@ export class TaskManager {
       status: 'working',
       createdAt: now,
       lastUpdatedAt: now,
-      ttl: requestedTtl ?? this.defaultTtl,
+      // A non-finite or negative ttl would never expire (NaN/Infinity)
+      // or expire instantly; fall back to the default instead.
+      ttl:
+        requestedTtl !== undefined &&
+        Number.isFinite(requestedTtl) &&
+        requestedTtl >= 0
+          ? requestedTtl
+          : this.defaultTtl,
       pollInterval: this.defaultPollInterval,
     };
 
@@ -101,10 +108,18 @@ export class TaskManager {
   listTasks(cursor?: string, limit: number = 50): { tasks: TaskState[]; nextCursor?: string } {
     this.cleanup();
     const allTasks = Array.from(this.tasks.values());
-    const startIndex = cursor ? parseInt(cursor, 10) : 0;
-    const slice = allTasks.slice(startIndex, startIndex + limit);
+    // Cursors come from clients: garbage must mean the first page, not
+    // NaN/negative slice indexes that silently return the wrong page.
+    const parsedCursor = cursor ? parseInt(cursor, 10) : 0;
+    const startIndex =
+      Number.isFinite(parsedCursor) && parsedCursor > 0 ? parsedCursor : 0;
+    const pageSize =
+      Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 50;
+    const slice = allTasks.slice(startIndex, startIndex + pageSize);
     const nextCursor =
-      startIndex + limit < allTasks.length ? String(startIndex + limit) : undefined;
+      startIndex + pageSize < allTasks.length
+        ? String(startIndex + pageSize)
+        : undefined;
     return { tasks: slice, nextCursor };
   }
 

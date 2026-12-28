@@ -1,4 +1,5 @@
 import { IncomingMessage } from "node:http";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { logger } from "../../core/Logger.js";
 import { AuthProvider, AuthResult, DEFAULT_AUTH_ERROR } from "../types.js";
 
@@ -56,8 +57,9 @@ export class APIKeyAuthProvider implements AuthProvider {
   async authenticate(req: IncomingMessage): Promise<boolean | AuthResult> {
     logger.debug(`API Key auth attempt from ${req.socket.remoteAddress}`);
     
-    logger.debug(`All request headers: ${JSON.stringify(req.headers, null, 2)}`);
-    
+    // Never log header values here: they carry the API key itself, and
+    // debug output is written to the log file when file logging is on.
+
     const headerVariations = [
       this.config.headerName,
       this.config.headerName.toLowerCase(),
@@ -118,8 +120,12 @@ export class APIKeyAuthProvider implements AuthProvider {
 
     logger.debug(`Found API key in header: ${matchedHeader}`);
     
+    // Compare digests in constant time so key length/content do not
+    // leak through response timing.
+    const presented = createHash("sha256").update(apiKey).digest();
     for (const validKey of this.config.keys) {
-      if (apiKey === validKey) {
+      const expected = createHash("sha256").update(validKey).digest();
+      if (timingSafeEqual(presented, expected)) {
         logger.debug(`API Key authentication successful`);
         return true;
       }
