@@ -354,3 +354,31 @@ describe('TaskManager', () => {
     });
   });
 });
+
+describe('TaskManager input bounds', () => {
+  it('treats a garbage or negative cursor as the first page', () => {
+    const manager = new TaskManager();
+    manager.createTask();
+    manager.createTask();
+    manager.createTask();
+    expect(manager.listTasks('garbage', 2).tasks).toHaveLength(2);
+    expect(manager.listTasks('-1', 2).tasks).toHaveLength(2);
+    expect(manager.listTasks('1.9', 2).tasks).toHaveLength(2);
+  });
+
+  it('bounds a non-positive or non-finite limit', () => {
+    const manager = new TaskManager();
+    manager.createTask();
+    manager.createTask();
+    expect(manager.listTasks(undefined, 0).tasks).toHaveLength(2);
+    expect(manager.listTasks(undefined, -5).tasks).toHaveLength(2);
+    expect(manager.listTasks(undefined, Number.NaN).tasks).toHaveLength(2);
+  });
+
+  it('falls back to the default ttl for a non-finite requested ttl', () => {
+    const manager = new TaskManager({ defaultTtl: 60000 });
+    expect(manager.createTask(Number.NaN).ttl).toBe(60000);
+    expect(manager.createTask(Number.POSITIVE_INFINITY).ttl).toBe(60000);
+    expect(manager.createTask(-1).ttl).toBe(60000);
+  });
+});
