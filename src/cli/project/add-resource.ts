@@ -2,9 +2,10 @@ import { writeFile, mkdir } from "fs/promises";
 import { join } from "path";
 import prompts from "prompts";
 import { validateMCPProject } from "../utils/validate-project.js";
-import { toPascalCase } from "../utils/string-utils.js";
+import { assertValidComponentName, isValidComponentName, toPascalCase } from "../utils/string-utils.js";
 
 export async function addResource(name?: string) {
+  if (name) assertValidComponentName(name, "Resource");
   await validateMCPProject();
 
   let resourceName = name;
@@ -15,9 +16,9 @@ export async function addResource(name?: string) {
         name: "name",
         message: "What is the name of your resource?",
         validate: (value: string) =>
-          /^[a-z0-9-]+$/.test(value)
+          isValidComponentName(value)
             ? true
-            : "Resource name can only contain lowercase letters, numbers, and hyphens",
+            : "Resource name can only contain lowercase letters, numbers, and hyphens, and must start with a letter",
       },
     ]);
 
@@ -32,6 +33,7 @@ export async function addResource(name?: string) {
   if (!resourceName) {
     throw new Error("Resource name is required");
   }
+  assertValidComponentName(resourceName, "Resource");
 
   const className = toPascalCase(resourceName);
   const fileName = `${className}Resource.ts`;

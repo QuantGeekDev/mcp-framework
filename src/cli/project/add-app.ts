@@ -2,7 +2,7 @@ import { writeFile, mkdir } from 'fs/promises';
 import { join } from 'path';
 import prompts from 'prompts';
 import { validateMCPProject } from '../utils/validate-project.js';
-import { toPascalCase } from '../utils/string-utils.js';
+import { assertValidComponentName, isValidComponentName, toPascalCase } from '../utils/string-utils.js';
 import {
   generateReactHtmlShell,
   generateReactApp,
@@ -13,6 +13,7 @@ import {
 } from '../templates/react-app.js';
 
 export async function addApp(name?: string, options?: { react?: boolean }) {
+  if (name) assertValidComponentName(name, "App");
   await validateMCPProject();
 
   let appName = name;
@@ -23,9 +24,9 @@ export async function addApp(name?: string, options?: { react?: boolean }) {
         name: 'name',
         message: 'What is the name of your app?',
         validate: (value: string) =>
-          /^[a-z0-9-]+$/.test(value)
+          isValidComponentName(value)
             ? true
-            : 'App name can only contain lowercase letters, numbers, and hyphens',
+            : 'App name can only contain lowercase letters, numbers, and hyphens, and must start with a letter',
       },
     ]);
 

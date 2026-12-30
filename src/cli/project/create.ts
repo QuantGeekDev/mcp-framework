@@ -5,6 +5,7 @@ import { mkdir, readdir, writeFile } from 'fs/promises';
 import { basename, join } from 'path';
 import prompts from 'prompts';
 import { generateReadme } from '../templates/readme.js';
+import { isValidProjectName } from '../utils/string-utils.js';
 import { execa } from 'execa';
 
 const require = createRequire(import.meta.url);
@@ -18,6 +19,13 @@ export async function createProject(
   // Default install and example to true if not specified
   const shouldInstall = options?.install !== false;
   const shouldCreateExample = options?.example !== false;
+
+  // An explicit name becomes a directory under the cwd; reject separators
+  // and traversal instead of scaffolding (and npm-installing) elsewhere.
+  if (name && name !== '.' && !isValidProjectName(name)) {
+    console.error('❌ Error: Project name can only contain lowercase letters, numbers, and hyphens');
+    process.exit(1);
+  }
 
   // Validate OAuth requires HTTP
   if (options?.oauth && !options?.http) {
@@ -34,7 +42,7 @@ export async function createProject(
         name: 'projectName',
         message: 'What is the name of your MCP server project?',
         validate: (value: string) =>
-          /^[a-z0-9-]+$/.test(value)
+          isValidProjectName(value)
             ? true
             : 'Project name can only contain lowercase letters, numbers, and hyphens',
       },
