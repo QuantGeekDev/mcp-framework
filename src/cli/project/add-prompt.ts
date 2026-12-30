@@ -1,10 +1,11 @@
 import { writeFile, mkdir } from "fs/promises";
 import { join } from "path";
 import prompts from "prompts";
-import { toPascalCase } from "../utils/string-utils.js";
+import { assertValidComponentName, isValidComponentName, toPascalCase } from "../utils/string-utils.js";
 import { validateMCPProject } from "../utils/validate-project.js";
 
 export async function addPrompt(name?: string) {
+  if (name) assertValidComponentName(name, "Prompt");
   await validateMCPProject();
 
   let promptName = name;
@@ -15,9 +16,9 @@ export async function addPrompt(name?: string) {
         name: "name",
         message: "What is the name of your prompt?",
         validate: (value: string) =>
-          /^[a-z0-9-]+$/.test(value)
+          isValidComponentName(value)
             ? true
-            : "Prompt name can only contain lowercase letters, numbers, and hyphens",
+            : "Prompt name can only contain lowercase letters, numbers, and hyphens, and must start with a letter",
       },
     ]);
 
@@ -32,6 +33,7 @@ export async function addPrompt(name?: string) {
   if (!promptName) {
     throw new Error("Prompt name is required");
   }
+  assertValidComponentName(promptName, "Prompt");
 
   const className = toPascalCase(promptName);
   const fileName = `${className}Prompt.ts`;
