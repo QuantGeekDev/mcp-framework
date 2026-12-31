@@ -405,13 +405,18 @@ describe('BaseTool', () => {
         type: 'boolean',
         description: 'Boolean field',
       });
+      // Legacy fields reuse the Zod-object generation, so array items and
+      // nested object properties are emitted too.
       expect(properties!.arrayField).toEqual({
         type: 'array',
         description: 'Array field',
+        items: { type: 'string' },
       });
       expect(properties!.objectField).toEqual({
         type: 'object',
         description: 'Object field',
+        properties: { key: { type: 'string' } },
+        required: ['key'],
       });
     });
 
@@ -490,8 +495,11 @@ describe('BaseTool', () => {
 
       const { properties, required } = definition.inputSchema;
 
-      expect((properties!.age as any).type).toBe('number');
+      // int() narrows to integer, matching the Zod-object path.
+      expect((properties!.age as any).type).toBe('integer');
+      expect((properties!.age as any).minimum).toBe(1);
       expect((properties!.price as any).type).toBe('number');
+      expect((properties!.price as any).minimum).toBe(1);
       expect((properties!.weight as any).type).toBe('number');
 
       expect(required).toContain('age');

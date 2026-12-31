@@ -649,6 +649,7 @@ export abstract class MCPTool<TInput extends Record<string, any> = any, TSchema 
   } {
     let currentSchema = schema;
     let isOptional = false;
+    let isNullable = false;
     let defaultValue: any;
     let description: string | undefined;
 
@@ -663,11 +664,13 @@ export abstract class MCPTool<TInput extends Record<string, any> = any, TSchema 
         currentSchema = currentSchema.unwrap();
         if (!description) description = getDescription(currentSchema);
       } else if (currentSchema instanceof z.ZodDefault) {
+        isOptional = true;
         defaultValue = currentSchema._def.defaultValue();
         currentSchema = currentSchema._def.innerType;
         if (!description) description = getDescription(currentSchema);
       } else if (currentSchema instanceof z.ZodNullable) {
-        isOptional = true;
+        // Nullable admits null; it does not make the field omittable.
+        isNullable = true;
         currentSchema = currentSchema.unwrap();
         if (!description) description = getDescription(currentSchema);
       } else {
@@ -675,10 +678,24 @@ export abstract class MCPTool<TInput extends Record<string, any> = any, TSchema 
       }
     }
 
-    // Build JSON Schema
-    const jsonSchema: any = {
-      type: this.getJsonSchemaTypeFromZod(currentSchema),
-    };
+    // Build JSON Schema. A union has no single type; anyOf carries the
+    // alternatives (plus null when nullable) instead of claiming "string".
+    const jsonSchema: any =
+      currentSchema instanceof z.ZodUnion ||
+      currentSchema instanceof z.ZodDiscriminatedUnion
+        ? {
+            anyOf: [
+              ...((currentSchema as any)._def.options as z.ZodType[]).map(
+                (option) => this.extractFieldInfo(option).jsonSchema
+              ),
+              ...(isNullable ? [{ type: 'null' }] : []),
+            ],
+          }
+        : {
+            type: isNullable
+              ? [this.getJsonSchemaTypeFromZod(currentSchema), 'null']
+              : this.getJsonSchemaTypeFromZod(currentSchema),
+          };
 
     if (description) {
       jsonSchema.description = description;
@@ -691,6 +708,10 @@ export abstract class MCPTool<TInput extends Record<string, any> = any, TSchema 
     // Handle enums
     if (currentSchema instanceof z.ZodEnum) {
       jsonSchema.enum = currentSchema._def.values;
+    }
+
+    if (currentSchema instanceof z.ZodLiteral) {
+      jsonSchema.const = currentSchema._def.value;
     }
 
     // Handle arrays
@@ -748,7 +769,10 @@ export abstract class MCPTool<TInput extends Record<string, any> = any, TSchema 
             }
             break;
           case 'int':
-            jsonSchema.type = 'integer';
+            // Preserve a nullable type array (["number", "null"]).
+            jsonSchema.type = Array.isArray(jsonSchema.type)
+              ? jsonSchema.type.map((t: string) => (t === 'number' ? 'integer' : t))
+              : 'integer';
             break;
         }
       });
@@ -803,6 +827,7 @@ export abstract class MCPTool<TInput extends Record<string, any> = any, TSchema 
     if (zodType instanceof z.ZodUndefined) return 'undefined';
     if (zodType instanceof z.ZodLiteral) {
       const value = zodType._def.value;
+      if (value === null) return 'null';
       return typeof value === 'string'
         ? 'string'
         : typeof value === 'number'
@@ -823,15 +848,17 @@ export abstract class MCPTool<TInput extends Record<string, any> = any, TSchema 
     const required: string[] = [];
 
     Object.entries(schema).forEach(([key, fieldSchema]) => {
-      // Determine the correct JSON schema type (unwrapping optional if necessary)
-      const jsonType = this.getJsonSchemaType(fieldSchema.type);
-      properties[key] = {
-        type: jsonType,
-        description: fieldSchema.description,
-      };
+      // Reuse the Zod-object path so legacy fields get the same JSON Schema
+      // (nullable type arrays, union anyOf, literal const, constraints) and
+      // the same required rule: nullable stays required, optional/defaulted
+      // does not. The legacy description overrides any .describe() text.
+      const fieldInfo = this.extractFieldInfo(fieldSchema.type);
+      if (fieldSchema.description !== undefined) {
+        fieldInfo.jsonSchema.description = fieldSchema.description;
+      }
+      properties[key] = fieldInfo.jsonSchema;
 
-      // If the field is not optional/nullable/defaulted, add it to the required array.
-      if (!this.isFieldOptional(fieldSchema.type)) {
+      if (!fieldInfo.isOptional) {
         required.push(key);
       }
     });
@@ -942,40 +969,6 @@ export abstract class MCPTool<TInput extends Record<string, any> = any, TSchema 
       );
       return zodSchema.parse(args) as TInput;
     }
-  }
-
-  private getJsonSchemaType(zodType: z.ZodType<any>): string {
-    // Unwrap optional/nullable/default types to correctly determine the JSON schema type.
-    let currentType = zodType;
-    while (true) {
-      if (currentType instanceof z.ZodOptional) {
-        currentType = currentType.unwrap();
-      } else if (currentType instanceof z.ZodNullable) {
-        currentType = currentType.unwrap();
-      } else if (currentType instanceof z.ZodDefault) {
-        currentType = (currentType as any)._def.innerType;
-      } else {
-        break;
-      }
-    }
-
-    if (currentType instanceof z.ZodString) return 'string';
-    if (currentType instanceof z.ZodNumber) return 'number';
-    if (currentType instanceof z.ZodBoolean) return 'boolean';
-    if (currentType instanceof z.ZodArray) return 'array';
-    if (currentType instanceof z.ZodObject) return 'object';
-    return 'string';
-  }
-
-  private isFieldOptional(zodType: z.ZodType<any>): boolean {
-    let current = zodType;
-    while (true) {
-      if (current instanceof z.ZodOptional) return true;
-      if (current instanceof z.ZodNullable) return true;
-      if (current instanceof z.ZodDefault) return true;
-      break;
-    }
-    return false;
   }
 
   protected createSuccessResponse(data: unknown): ToolResponse {
