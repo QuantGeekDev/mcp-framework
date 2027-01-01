@@ -43,7 +43,10 @@ import { AuthConfig } from '../auth/types.js';
 import { createRequire } from 'module';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { authenticateWebRequest } from '../serverless/web-auth-handler.js';
-import { initializeOAuthMetadata } from '../transports/utils/oauth-metadata.js';
+import {
+  initializeOAuthMetadata,
+  PROTECTED_RESOURCE_METADATA_PATH,
+} from '../transports/utils/oauth-metadata.js';
 import { requestContext } from '../utils/requestContext.js';
 import type {
   LambdaEvent,
@@ -1146,7 +1149,11 @@ export class MCPServer {
     }
 
     // OAuth metadata endpoint
-    if (request.method === 'GET' && url.pathname === '/.well-known/oauth-protected-resource') {
+    if (
+      request.method === 'GET' &&
+      (url.pathname === PROTECTED_RESOURCE_METADATA_PATH ||
+        url.pathname.startsWith(`${PROTECTED_RESOURCE_METADATA_PATH}/`))
+    ) {
       return this._addCorsHeaders(this._handleOAuthMetadataRequest(authConfig));
     }
 

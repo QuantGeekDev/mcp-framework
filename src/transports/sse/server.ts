@@ -8,7 +8,7 @@ import { logger } from "../../core/Logger.js";
 import { setResponseHeaders } from "../../utils/headers.js";
 import { ProtectedResourceMetadata } from "../../auth/metadata/protected-resource.js";
 import { handleAuthentication } from "../utils/auth-handler.js";
-import { initializeOAuthMetadata } from "../utils/oauth-metadata.js";
+import { getOAuthResource, initializeOAuthMetadata, isProtectedResourceMetadataPath } from "../utils/oauth-metadata.js";
 import { validateOrigin } from "../utils/origin-validator.js";
 import { requestContext, RequestContextData } from "../../utils/requestContext.js";
 import { AuthResult } from "../../auth/types.js";
@@ -145,7 +145,7 @@ export class SSEServerTransport extends AbstractTransport {
     const url = new URL(req.url!, `http://${req.headers.host}`)
     const sessionId = url.searchParams.get("sessionId")
 
-    if (req.method === "GET" && url.pathname === "/.well-known/oauth-protected-resource") {
+    if (req.method === "GET" && isProtectedResourceMetadataPath(url.pathname, [this._config.endpoint, this._config.messageEndpoint], getOAuthResource(this._config.auth))) {
       if (this._oauthMetadata) {
         this._oauthMetadata.serve(res);
       } else {

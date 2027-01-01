@@ -5,6 +5,7 @@ import { OAuthAuthProvider } from '../../auth/providers/oauth.js';
 import { DEFAULT_AUTH_ERROR } from '../../auth/types.js';
 import { getRequestHeader } from '../../utils/headers.js';
 import { logger } from '../../core/Logger.js';
+import { getResourceMetadataUrlForHost } from './oauth-metadata.js';
 
 /**
  * Shared authentication handler for transport layers.
@@ -81,7 +82,14 @@ export async function handleAuthentication(
       res.setHeader('WWW-Authenticate', `ApiKey realm="MCP Server", header="${provider.getHeaderName()}"`);
     } else if (authConfig.provider instanceof OAuthAuthProvider) {
       const provider = authConfig.provider as OAuthAuthProvider;
-      res.setHeader('WWW-Authenticate', provider.getWWWAuthenticateHeader('invalid_token', 'Missing or invalid authentication token'));
+      res.setHeader(
+        'WWW-Authenticate',
+        provider.getWWWAuthenticateHeader(
+          'invalid_token',
+          'Missing or invalid authentication token',
+          getResourceMetadataUrlForHost(provider.getResource(), req.headers.host)
+        )
+      );
     }
 
     res.writeHead(error.status).end(

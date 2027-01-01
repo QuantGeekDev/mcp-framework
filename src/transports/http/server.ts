@@ -8,7 +8,11 @@ import { DEFAULT_CORS_CONFIG } from '../sse/types.js';
 import { logger } from '../../core/Logger.js';
 import { ProtectedResourceMetadata } from '../../auth/metadata/protected-resource.js';
 import { handleAuthentication } from '../utils/auth-handler.js';
-import { initializeOAuthMetadata } from '../utils/oauth-metadata.js';
+import {
+  getOAuthResource,
+  initializeOAuthMetadata,
+  isProtectedResourceMetadataPath,
+} from '../utils/oauth-metadata.js';
 import { validateOrigin } from '../utils/origin-validator.js';
 import { requestContext, RequestContextData } from '../../utils/requestContext.js';
 import { AuthResult } from '../../auth/types.js';
@@ -80,7 +84,14 @@ export class HttpStreamTransport extends AbstractTransport {
 
           this.setCorsHeaders(res);
 
-          if (req.method === 'GET' && url.pathname === '/.well-known/oauth-protected-resource') {
+          if (
+            req.method === 'GET' &&
+            isProtectedResourceMetadataPath(
+              url.pathname,
+              [this._endpoint],
+              getOAuthResource(this._config.auth)
+            )
+          ) {
             if (this._oauthMetadata) {
               this._oauthMetadata.serve(res);
             } else {
