@@ -3,7 +3,7 @@ import { AuthConfig, AuthResult } from '../../auth/types.js';
 import { APIKeyAuthProvider } from '../../auth/providers/apikey.js';
 import { OAuthAuthProvider } from '../../auth/providers/oauth.js';
 import { DEFAULT_AUTH_ERROR } from '../../auth/types.js';
-import { getRequestHeader } from '../../utils/headers.js';
+import { getRequestHeader, hasBearerScheme } from '../../utils/headers.js';
 import { logger } from '../../core/Logger.js';
 
 /**
@@ -38,7 +38,7 @@ export async function handleAuthentication(
     let hasFallbackKey = false;
     if (!headerValue) {
       const authHeader = req.headers['authorization'];
-      if (authHeader && typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+      if (authHeader && typeof authHeader === 'string' && hasBearerScheme(authHeader)) {
         hasFallbackKey = true;
       }
 
