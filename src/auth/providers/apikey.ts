@@ -1,6 +1,7 @@
 import { IncomingMessage } from "node:http";
 import { logger } from "../../core/Logger.js";
 import { AuthProvider, AuthResult, DEFAULT_AUTH_ERROR } from "../types.js";
+import { hasBearerScheme } from "../../utils/headers.js";
 
 export const DEFAULT_API_KEY_HEADER_NAME = "X-API-Key"
 /**
@@ -85,7 +86,7 @@ export class APIKeyAuthProvider implements AuthProvider {
     // Some clients (e.g., LangChain) may send API key as Bearer token
     if (!apiKey) {
       const authHeader = req.headers['authorization'];
-      if (authHeader && typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+      if (authHeader && typeof authHeader === 'string' && hasBearerScheme(authHeader)) {
         const bearerToken = authHeader.slice(7).trim();
         if (bearerToken) {
           apiKey = bearerToken;

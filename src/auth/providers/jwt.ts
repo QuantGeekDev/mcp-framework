@@ -2,6 +2,7 @@ import { IncomingMessage } from "node:http";
 import jwt, { Algorithm } from "jsonwebtoken";
 import { AuthProvider, AuthResult, DEFAULT_AUTH_ERROR } from "../types.js";
 import { logger } from "../../core/Logger.js";
+import { hasBearerScheme } from "../../utils/headers.js";
 
 /**
  * Configuration options for JWT authentication
@@ -59,7 +60,7 @@ export class JWTAuthProvider implements AuthProvider {
 
     let token = authHeader;
     if (this.config.requireBearer) {
-      if (!authHeader.startsWith("Bearer ")) {
+      if (!hasBearerScheme(authHeader)) {
         return false;
       }
       token = authHeader.split(" ")[1];

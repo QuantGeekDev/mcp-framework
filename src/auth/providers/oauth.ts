@@ -135,7 +135,7 @@ export class OAuthAuthProvider implements AuthProvider {
 
     const parts = headerValue.split(' ');
 
-    if (parts.length !== 2 || parts[0] !== 'Bearer') {
+    if (parts.length !== 2 || parts[0].toLowerCase() !== 'bearer') {
       logger.warn(`Invalid Authorization header format: expected 'Bearer <token>'`);
       return null;
     }
