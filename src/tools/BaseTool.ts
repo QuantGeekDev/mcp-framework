@@ -697,6 +697,14 @@ export abstract class MCPTool<TInput extends Record<string, any> = any, TSchema 
     if (currentSchema instanceof z.ZodArray) {
       const itemInfo = this.extractFieldInfo(currentSchema._def.type);
       jsonSchema.items = itemInfo.jsonSchema;
+      const { minLength, maxLength, exactLength } = currentSchema._def;
+      if (exactLength) {
+        jsonSchema.minItems = exactLength.value;
+        jsonSchema.maxItems = exactLength.value;
+      } else {
+        if (minLength) jsonSchema.minItems = minLength.value;
+        if (maxLength) jsonSchema.maxItems = maxLength.value;
+      }
     }
 
     // Handle nested objects
@@ -750,6 +758,9 @@ export abstract class MCPTool<TInput extends Record<string, any> = any, TSchema 
           case 'int':
             jsonSchema.type = 'integer';
             break;
+          case 'multipleOf':
+            jsonSchema.multipleOf = check.value;
+            break;
         }
       });
 
@@ -773,8 +784,21 @@ export abstract class MCPTool<TInput extends Record<string, any> = any, TSchema 
           case 'max':
             jsonSchema.maxLength = check.value;
             break;
+          case 'length':
+            jsonSchema.minLength = check.value;
+            jsonSchema.maxLength = check.value;
+            break;
           case 'regex':
             jsonSchema.pattern = check.regex.source;
+            break;
+          case 'datetime':
+            jsonSchema.format = 'date-time';
+            break;
+          case 'date':
+            jsonSchema.format = 'date';
+            break;
+          case 'time':
+            jsonSchema.format = 'time';
             break;
           case 'email':
             jsonSchema.format = 'email';
