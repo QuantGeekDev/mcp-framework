@@ -13,6 +13,7 @@ import { APIKeyAuthProvider } from '../auth/providers/apikey.js';
 import { OAuthAuthProvider } from '../auth/providers/oauth.js';
 import { getRequestHeader } from '../utils/headers.js';
 import { logger } from '../core/Logger.js';
+import { getResourceMetadataUrlForHost } from '../transports/utils/oauth-metadata.js';
 
 /**
  * Create a minimal IncomingMessage shim from a Web Standard Request.
@@ -115,6 +116,7 @@ export async function authenticateWebRequest(
       responseHeaders['WWW-Authenticate'] = provider.getWWWAuthenticateHeader(
         'invalid_token',
         'Missing or invalid authentication token',
+        getResourceMetadataUrlForHost(provider.getResource(), new URL(request.url).host),
       );
     }
 

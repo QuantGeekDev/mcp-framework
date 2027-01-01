@@ -98,8 +98,17 @@ export class OAuthAuthProvider implements AuthProvider {
     };
   }
 
-  getWWWAuthenticateHeader(error?: string, errorDescription?: string): string {
+  getWWWAuthenticateHeader(
+    error?: string,
+    errorDescription?: string,
+    resourceMetadataUrl?: string
+  ): string {
     let header = `Bearer realm="MCP Server", resource="${this.config.resource}"`;
+
+    // RFC 9728 section 5.1: tell the client where the metadata document is.
+    if (resourceMetadataUrl) {
+      header += `, resource_metadata="${resourceMetadataUrl}"`;
+    }
 
     if (error) {
       header += `, error="${error}"`;
